@@ -1,0 +1,263 @@
+// SPDX-License-Identifier: GPL-2.0
+/*
+ * Samsung Galaxy Tab A 10.1 with S Pen (2016) LTE - SM-P585 / SM-P585Y
+ * Codename: "gtanotexllte"
+ *
+ * Based on exynos7870-gtaxlwifi-decon.dts and exynos7870-gtaxllte.dts with:
+ *  - 3 GiB RAM (bank 2 extended to 2 GiB: 0x80000000..0xffffffff)
+ *  - Modem (Shannon 315) and KEPLER GNSS (K140) reserved memory at the 3 GiB
+ *    board addresses from the stock SM-P585 DTB (0xeffff000..0xf8000000)
+ *  - Wacom W9019 EMR S Pen digitizer on hsi2c4 (0x138f0000, addr 0x56) plus
+ *    pen-garage insertion switch on gpa2-5
+ *  - SM-P585 HX8279-D panel timing (hsync 30 px, 997 Mbps DSI burst clock)
+ *  - SX9306 grip sensors on i2c3 (mobile) and i2c6 (Wi-Fi)
+ *  - QCA9377 2.4/5 GHz Wi-Fi (SDIO) & Bluetooth (UART), SM5703 USB OTG host
+ *    with VBUS boost, RT5659 audio with modem mixer path
+ */
+#include "exynos7870-gtaxlwifi-decon.dts"
+
+/* SM-P585 uses the integrated Exynos KEPLER GNSS core, not BCM4752 */
+/ {
+	/delete-node/ gps;
+};
+
+&serial0 {
+	status = "disabled";
+};
+
+/ {
+	model = "Samsung Galaxy Tab A 10.1 with S Pen (2016) LTE (SM-P585)";
+	compatible = "samsung,gtanotexllte", "samsung,gtaxllte",
+		     "samsung,gtaxlwifi", "samsung,exynos7870";
+
+	/*
+	 * Preserve i2c0..i2c9 numbering from gtaxlwifi and i2c10..i2c11 from
+	 * gtaxllte so user space sysfs paths do not shift when grip sensors
+	 * and Wacom hsi2c4 are enabled.
+	 */
+	aliases {
+		i2c0 = &hsi2c0;
+		i2c1 = &i2c0;
+		i2c2 = &i2c1;
+		i2c3 = &i2c2;
+		i2c4 = &i2c4;
+		i2c5 = &i2c5;
+		i2c6 = &i2c7;
+		i2c7 = &hsi2c1;
+		i2c8 = &hsi2c2;
+		i2c9 = &hsi2c3;
+		i2c10 = &i2c3;	/* grip sensor, mobile antenna */
+		i2c11 = &i2c6;	/* grip sensor, Wi-Fi antenna */
+		i2c12 = &hsi2c4;	/* Wacom W9019 S Pen digitizer */
+	};
+
+	/* 3 GiB RAM: 1 GiB - 28 MiB TZ bank 1 (inherited) + 2 GiB bank 2 */
+	memory@80000000 {
+		device_type = "memory";
+		reg = <0x0 0x80000000 0x80000000>;
+	};
+
+	/* Wacom W9019 3.3 V supply on gpd1-1 (on gtaxl this was vibration LDO) */
+	wacom_vdd: regulator-wacom-vdd {
+		compatible = "regulator-fixed";
+		regulator-name = "wacom_3.3v";
+		regulator-min-microvolt = <3300000>;
+		regulator-max-microvolt = <3300000>;
+		gpio = <&gpd1 1 GPIO_ACTIVE_HIGH>;
+		enable-active-high;
+		regulator-boot-on;
+	};
+
+	/* S Pen garage insertion sense switch (gpa2-5) */
+	epen-sense {
+		compatible = "gpio-keys";
+		label = "epen-sense";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&epen_sense_irq>;
+
+		pen-insert {
+			label = "S Pen Inserted";
+			gpios = <&gpa2 5 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_PEN_INSERTED>;
+			wakeup-source;
+		};
+	};
+
+	/* SX9306 SAR/grip sensors (same pins as SM-T585) */
+	grip-main {
+		compatible = "gpio-keys";
+		label = "grip-main";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&grip_main_irq>;
+
+		grip {
+			label = "Grip sensor interrupt, mobile antenna";
+			gpios = <&gpa2 4 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_FRONT_PROXIMITY>;
+			wakeup-source;
+		};
+	};
+
+	grip-wifi {
+		compatible = "gpio-keys";
+		label = "grip-wifi";
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&grip_wifi_irq>;
+
+		grip {
+			label = "Grip sensor interrupt, Wi-Fi antenna";
+			gpios = <&gpa2 3 GPIO_ACTIVE_LOW>;
+			linux,input-type = <EV_SW>;
+			linux,code = <SW_FRONT_PROXIMITY>;
+			wakeup-source;
+		};
+	};
+
+	/*
+	 * Reserved memory for the Shannon 315 modem and KEPLER GNSS core on
+	 * 3 GiB boards (shifted +0x40000000 relative to 2 GiB SM-T585, as in
+	 * the stock SM-P585 DTB).
+	 */
+	reserved-memory {
+		/* DRAM training data S-BOOT leaves for the modem */
+		modem_bootinfo: modem-bootinfo@effff000 {
+			reg = <0x0 0xeffff000 0x1000>;
+			no-map;
+		};
+
+		modem_firmware: modem-firmware@f0000000 {
+			reg = <0x0 0xf0000000 0x7400000>;
+			no-map;
+		};
+
+		modem_ipc: modem-ipc@f7400000 {
+			reg = <0x0 0xf7400000 0x400000>;
+			no-map;
+		};
+
+		gnss_mem: gnss@f7c00000 {
+			reg = <0x0 0xf7c00000 0x400000>;
+			no-map;
+		};
+	};
+};
+
+/* SM-P585 DSI burst clock (997 Mbps) and HX8279-D panel compatible */
+&dsi {
+	samsung,burst-clock-frequency = <997000000>;
+
+	panel@0 {
+		compatible = "boe,hx8279d-gtanotexl", "himax,hx8279";
+	};
+};
+
+/* Wacom W9019 S Pen EMR digitizer on hsi2c4 (138f0000.i2c) */
+&hsi2c4 {
+	clock-frequency = <400000>;
+	status = "okay";
+
+	wacom@56 {
+		compatible = "wacom,w9019";
+		reg = <0x56>;
+		interrupt-parent = <&gpd4>;
+		interrupts = <6 IRQ_TYPE_EDGE_FALLING>;
+
+		vdd-supply = <&wacom_vdd>;
+		flash-mode-gpios = <&gpc3 2 GPIO_ACTIVE_HIGH>;
+
+		touchscreen-inverted-x;
+		touchscreen-swapped-x-y;
+		touchscreen-x-mm = <216>;
+		touchscreen-y-mm = <135>;
+
+		pinctrl-names = "default";
+		pinctrl-0 = <&epen_irq>;
+	};
+};
+
+/* Shannon 315 LTE modem (also powers the RF front-end for KEPLER GNSS) */
+&modem {
+	memory-region = <&modem_firmware>, <&modem_ipc>, <&modem_bootinfo>;
+	memory-region-names = "firmware", "ipc", "bootinfo";
+	firmware-name = "samsung/gtanotexllte/modem.bin",
+			"samsung/gtanotexllte/modem-nv.bin";
+	/* Overridden at boot by gtaxl-loader if S-BOOT passes androidboot.revision */
+	samsung,board-revision = <2>;
+	status = "okay";
+};
+
+&mbox_cp {
+	wakeup-source;
+	status = "okay";
+};
+
+&soc {
+	gnss@10570000 {
+		compatible = "samsung,exynos7870-gnss";
+		reg = <0x10570000 0x180>;
+		interrupts = <GIC_SPI 373 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 19 IRQ_TYPE_LEVEL_HIGH>,
+			     <GIC_SPI 478 IRQ_TYPE_LEVEL_HIGH>;
+		interrupt-names = "mailbox", "active", "watchdog";
+		memory-region = <&gnss_mem>;
+		samsung,pmu-syscon = <&pmu_system_controller>;
+	};
+};
+
+&pinctrl_alive {
+	epen_sense_irq: epen-sense-irq-pins {
+		samsung,pins = "gpa2-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	grip_main_irq: grip-main-irq-pins {
+		samsung,pins = "gpa2-4";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+
+	grip_wifi_irq: grip-wifi-irq-pins {
+		samsung,pins = "gpa2-3";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+&pinctrl_top {
+	epen_irq: epen-irq-pins {
+		samsung,pins = "gpd4-6", "gpd4-5";
+		samsung,pin-function = <EXYNOS_PIN_FUNC_EINT>;
+		samsung,pin-pud = <EXYNOS_PIN_PULL_NONE>;
+	};
+};
+
+/* SX9306 grip sensor of the mobile antenna, at 0x28 */
+&i2c3 {
+	status = "okay";
+};
+
+/* SX9306 grip sensor of the Wi-Fi antenna, at 0x2b */
+&i2c6 {
+	status = "okay";
+};
+
+/* The modem drives the PMIC through the same controller */
+&hsi2c0 {
+	interrupts = <GIC_SPI 371 IRQ_TYPE_LEVEL_HIGH>,
+		     <GIC_SPI 372 IRQ_TYPE_LEVEL_HIGH>;
+	samsung,hsi2c-batcher;
+};
+
+/* The sound of calls goes from the modem into the mixer, with its own clock */
+&audmixer {
+	clocks = <&cmu_dispaud CLK_DOUT_DISPAUD_MIXER>,
+		 <&cmu_dispaud CLK_GOUT_DISPAUD_MIXER_AUD_SYSCLK>,
+		 <&cmu_dispaud CLK_GOUT_DISPAUD_CON_CP2AUD_BCK>;
+	clock-names = "audmixer_dout", "audmixer_aclk", "cp_bclk";
+};
