@@ -1760,6 +1760,32 @@ static const struct hx8279_panel_mode boe_hx8279d_gtaxl_modes[] = {
 };
 
 /*
+ * Samsung Galaxy Tab A 10.1 with S Pen (gtanotexl / SM-P580 / SM-P585) uses
+ * the same HX8279-D panels with a 30-pixel horizontal sync width and 162 MHz
+ * pixel clock (matching the 997 Mbps DSI burst rate in the vendor DTS).
+ */
+static const struct hx8279_panel_mode boe_hx8279d_gtanotexl_modes[] = {
+	{
+		.mode = {
+			.clock = 162192,
+			.hdisplay = 1200,
+			.hsync_start = 1200 + 120,
+			.hsync_end = 1200 + 120 + 30,
+			.htotal = 1200 + 120 + 30 + 32,
+			.vdisplay = 1920,
+			.vsync_start = 1920 + 16,
+			.vsync_end = 1920 + 16 + 4,
+			.vtotal = 1920 + 16 + 4 + 16,
+			.width_mm = 135,
+			.height_mm = 216,
+			.type = DRM_MODE_TYPE_DRIVER
+		},
+		.bpc = 8,
+		.is_video_mode = true,
+	},
+};
+
+/*
  * The gtaxl tablet ships with one of three panels on this DriverIC: BOE,
  * a second BOE glass and Chunghwa (CPT). The vendor driver picks an init
  * table from the panel id the bootloader passes; these are its tables, in
@@ -2101,11 +2127,92 @@ static const struct hx8279_panel_desc chunghwa_hx8279d_gtaxl = {
 	.reset_pulse_ms = 10,
 };
 
+static const struct hx8279_panel_desc boe_hx8279d_gtanotexl = {
+	.dsi_info = {
+		.type = "HX8279D-BOE-NOTE",
+		.channel = 0,
+		.node = NULL,
+	},
+	.mode_data = boe_hx8279d_gtanotexl_modes,
+	.num_modes = ARRAY_SIZE(boe_hx8279d_gtanotexl_modes),
+	.num_lanes = 4,
+	.init_regs = boe_hx8279d_gtaxl_init,
+	.num_init_regs = ARRAY_SIZE(boe_hx8279d_gtaxl_init),
+	.eotp_ctl = 0xe5,
+	.bta_tlpx = 2,
+	.lhs_settle_time_by_osc25 = true,
+	.ths_settle_time = 2,
+	.bl_duty_max = 203,
+	.bl_pwm_freq = 0x02,
+	.bl_unk_b6 = 0x02,
+	.video_mode_flags = MIPI_DSI_MODE_VIDEO |
+			    MIPI_DSI_MODE_VIDEO_BURST |
+			    MIPI_DSI_MODE_VIDEO_NO_HFP,
+	.iovcc_to_vdd_delay_ms = 10,
+	.vdd_to_reset_delay_ms = 15,
+	.reset_pulse_ms = 10,
+};
+
+static const struct hx8279_panel_desc boe_hx8279d_gtanotexl_v2 = {
+	.dsi_info = {
+		.type = "HX8279D-BOE2-NOTE",
+		.channel = 0,
+		.node = NULL,
+	},
+	.mode_data = boe_hx8279d_gtanotexl_modes,
+	.num_modes = ARRAY_SIZE(boe_hx8279d_gtanotexl_modes),
+	.num_lanes = 4,
+	.init_regs = boe_hx8279d_gtaxl_v2_init,
+	.num_init_regs = ARRAY_SIZE(boe_hx8279d_gtaxl_v2_init),
+	.eotp_ctl = 0xe5,
+	.bta_tlpx = 2,
+	.lhs_settle_time_by_osc25 = true,
+	.ths_settle_time = 2,
+	.bl_duty_max = 203,
+	.bl_pwm_freq = 0x02,
+	.bl_unk_b6 = 0x02,
+	.video_mode_flags = MIPI_DSI_MODE_VIDEO |
+			    MIPI_DSI_MODE_VIDEO_BURST |
+			    MIPI_DSI_MODE_VIDEO_NO_HFP,
+	.iovcc_to_vdd_delay_ms = 10,
+	.vdd_to_reset_delay_ms = 15,
+	.reset_pulse_ms = 10,
+};
+
+static const struct hx8279_panel_desc chunghwa_hx8279d_gtanotexl = {
+	.dsi_info = {
+		.type = "HX8279D-CPT-NOTE",
+		.channel = 0,
+		.node = NULL,
+	},
+	.mode_data = boe_hx8279d_gtanotexl_modes,
+	.num_modes = ARRAY_SIZE(boe_hx8279d_gtanotexl_modes),
+	.num_lanes = 4,
+	.init_regs = chunghwa_hx8279d_gtaxl_init,
+	.num_init_regs = ARRAY_SIZE(chunghwa_hx8279d_gtaxl_init),
+	.eotp_ctl = 0xe5,
+	.bta_tlpx = 2,
+	.lhs_settle_time_by_osc25 = true,
+	.ths_settle_time = 2,
+	.bl_duty_max = 203,
+	.bl_pwm_freq = 0x02,
+	.bl_unk_b6 = 0x02,
+	.video_mode_flags = MIPI_DSI_MODE_VIDEO |
+			    MIPI_DSI_MODE_VIDEO_BURST |
+			    MIPI_DSI_MODE_VIDEO_NO_HFP,
+	.iovcc_to_vdd_delay_ms = 10,
+	.vdd_to_reset_delay_ms = 15,
+	.reset_pulse_ms = 10,
+};
+
 static const struct of_device_id hx8279_of_match[] = {
 	{ .compatible = "aoly,sl101pm1794fog-v15", .data = &aoly_sl101pm1794fog_v15 },
 	{ .compatible = "boe,hx8279d-gtaxl", .data = &boe_hx8279d_gtaxl },
 	{ .compatible = "boe,hx8279d-gtaxl-v2", .data = &boe_hx8279d_gtaxl_v2 },
 	{ .compatible = "chunghwa,hx8279d-gtaxl", .data = &chunghwa_hx8279d_gtaxl },
+	{ .compatible = "boe,hx8279d-gtanotexl", .data = &boe_hx8279d_gtanotexl },
+	{ .compatible = "boe,hx8279d-gtanotexl-v2", .data = &boe_hx8279d_gtanotexl_v2 },
+	{ .compatible = "chunghwa,hx8279d-gtanotexl", .data = &chunghwa_hx8279d_gtanotexl },
 	{ .compatible = "startek,kd070fhfid078", .data = &startek_kd070fhfid078 },
 	{ /* sentinel */ }
 };
