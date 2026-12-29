@@ -22,7 +22,7 @@
 #define CMD_QUERY_RETRIES	8
 
 /* Message length */
-#define CMD_QUERY_NUM_MAX	9
+#define CMD_QUERY_NUM_MAX	14
 #define MSG_COORD_NUM_MAX	12
 
 /* Commands */
@@ -31,6 +31,7 @@
 struct wacom_w9000_variant {
 	const u8 cmd_query_num;
 	const u8 msg_coord_num;
+	const bool has_tilt;
 	const char *name;
 };
 
@@ -42,6 +43,8 @@ struct wacom_w9000_data {
 
 	struct touchscreen_properties prop;
 	u16 max_pressure;
+	u8 max_tilt_x;
+	u8 max_tilt_y;
 
 	struct regulator *regulator;
 
@@ -110,6 +113,10 @@ static int wacom_w9000_query(struct wacom_w9000_data *wacom_data)
 	wacom_data->prop.max_y = get_unaligned_be16(&data[3]);
 	wacom_data->max_pressure = get_unaligned_be16(&data[5]);
 	wacom_data->fw_version = get_unaligned_be16(&data[7]);
+	if (wacom_data->variant->cmd_query_num >= 13) {
+		wacom_data->max_tilt_x = data[11];
+		wacom_data->max_tilt_y = data[12];
+	}
 
 	dev_dbg(dev, "max_x:%d, max_y:%d, max_pressure:%d, fw:%#x\n",
 		wacom_data->prop.max_x, wacom_data->prop.max_y,
@@ -157,6 +164,7 @@ static void wacom_w9000_coord(struct wacom_w9000_data *wacom_data)
 	bool touch, rubber, side_button;
 	u16 x, y, pressure;
 	u8 distance = 0;
+	s8 tilt_x = 0, tilt_y = 0;
 	int error;
 
 	error = i2c_master_recv(client, data, wacom_data->variant->msg_coord_num);
@@ -182,6 +190,11 @@ static void wacom_w9000_coord(struct wacom_w9000_data *wacom_data)
 
 		if (wacom_data->variant->msg_coord_num > 7)
 			distance = data[7];
+		if (wacom_data->variant->has_tilt &&
+		    wacom_data->variant->msg_coord_num >= 10) {
+			tilt_x = (s8)data[9];
+			tilt_y = -(s8)data[8];
+		}
 
 		if (x > wacom_data->prop.max_x || y > wacom_data->prop.max_y) {
 			dev_warn_ratelimited(dev, "Coordinates out of range x=%d, y=%d\n", x, y);
@@ -198,6 +211,10 @@ static void wacom_w9000_coord(struct wacom_w9000_data *wacom_data)
 
 		if (wacom_data->variant->msg_coord_num > 7)
 			input_report_abs(wacom_data->input_dev, ABS_DISTANCE, distance);
+		if (wacom_data->variant->has_tilt) {
+			input_report_abs(wacom_data->input_dev, ABS_TILT_X, tilt_x);
+			input_report_abs(wacom_data->input_dev, ABS_TILT_Y, tilt_y);
+		}
 
 		input_report_key(wacom_data->input_dev, BTN_STYLUS, side_button);
 		input_report_key(wacom_data->input_dev, BTN_TOUCH, touch);
@@ -209,6 +226,10 @@ static void wacom_w9000_coord(struct wacom_w9000_data *wacom_data)
 
 		if (wacom_data->variant->msg_coord_num > 7)
 			input_report_abs(wacom_data->input_dev, ABS_DISTANCE, 255);
+		if (wacom_data->variant->has_tilt) {
+			input_report_abs(wacom_data->input_dev, ABS_TILT_X, 0);
+			input_report_abs(wacom_data->input_dev, ABS_TILT_Y, 0);
+		}
 
 		input_report_key(wacom_data->input_dev, BTN_STYLUS, 0);
 		input_report_key(wacom_data->input_dev, BTN_TOUCH, 0);
@@ -344,6 +365,13 @@ static int wacom_w9000_probe(struct i2c_client *client)
 
 	if (wacom_data->variant->msg_coord_num > 7)
 		input_set_abs_params(input_dev, ABS_DISTANCE, 0, 255, 0, 0);
+	if (wacom_data->variant->has_tilt) {
+		int tx = wacom_data->max_tilt_x ? wacom_data->max_tilt_x : 90;
+		int ty = wacom_data->max_tilt_y ? wacom_data->max_tilt_y : 90;
+
+		input_set_abs_params(input_dev, ABS_TILT_X, -tx, tx, 0, 0);
+		input_set_abs_params(input_dev, ABS_TILT_Y, -ty, ty, 0, 0);
+	}
 
 	touchscreen_parse_properties(input_dev, false, &wacom_data->prop);
 
@@ -412,10 +440,18 @@ static const struct wacom_w9000_variant w9007a_v1 = {
 	.name = "Wacom W9007A V1 Digitizer",
 };
 
+static const struct wacom_w9000_variant w9019 = {
+	.cmd_query_num	= 14,
+	.msg_coord_num	= 12,
+	.has_tilt	= true,
+	.name = "Wacom W9019 Digitizer",
+};
+
 static const struct of_device_id wacom_w9000_of_match[] = {
 	{ .compatible = "wacom,w9002", .data = &w9002 },
 	{ .compatible = "wacom,w9007a-lt03", .data = &w9007a_lt03, },
 	{ .compatible = "wacom,w9007a-v1", .data = &w9007a_v1, },
+	{ .compatible = "wacom,w9019", .data = &w9019, },
 	{ }
 };
 MODULE_DEVICE_TABLE(of, wacom_w9000_of_match);
@@ -424,6 +460,7 @@ static const struct i2c_device_id wacom_w9000_id[] = {
 	{ .name = "w9002", .driver_data = (kernel_ulong_t)&w9002 },
 	{ .name = "w9007a-lt03", .driver_data = (kernel_ulong_t)&w9007a_lt03 },
 	{ .name = "w9007a-v1", .driver_data = (kernel_ulong_t)&w9007a_v1 },
+	{ .name = "w9019", .driver_data = (kernel_ulong_t)&w9019 },
 	{ }
 };
 MODULE_DEVICE_TABLE(i2c, wacom_w9000_id);
